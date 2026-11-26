@@ -1,7 +1,9 @@
+import logging
+from copy import deepcopy
 from typing import Callable, Optional, Dict
 
 import numpy as np
-from attrs import asdict, define, field
+from attrs import asdict, define, field, validators
 from ...utils.common import BaseAttrs, base_validators
 
 import omplpy as ompl
@@ -9,7 +11,15 @@ from ...models import Robot
 from omplpy import base, geometric
 from kompass_cpp.planning import OMPL2DGeometricPlanner
 
-from .config import create_config_class, initializePlanners, optimization_objectives
+from .config import (
+    CLEARANCE_INCOMPATIBLE_PLANNERS,
+    OPTIMIZING_PLANNERS,
+    create_config_class,
+    initializePlanners,
+    optimization_objectives,
+)
+
+logger = logging.getLogger(__name__)
 
 
 @define
@@ -19,6 +29,18 @@ class OMPLGeometricConfig(BaseAttrs):
     planning_timeout: float = field(
         default=5.0, validator=base_validators.in_range(min_value=1e-6, max_value=1e6)
     )  # seconds
+
+    # Planning time budget (seconds) of a replan: a new plan towards a goal that
+    # already has a path, see OMPLGeometric.solve(replan=True). Optimizing
+    # planners use their whole budget on every plan, so a shorter budget keeps
+    # frequent replans cheap while the first plan towards a goal gets the full
+    # planning_timeout. None: use planning_timeout
+    replanning_timeout: Optional[float] = field(
+        default=None,
+        validator=validators.optional(
+            base_validators.in_range(min_value=1e-6, max_value=1e6)
+        ),
+    )
     simplification_timeout: float = field(
         default=1.0, validator=base_validators.in_range(min_value=1e-6, max_value=1e6)
     )  # seconds
@@ -40,6 +62,10 @@ class OMPLGeometricConfig(BaseAttrs):
     map_resolution: float = field(
         default=0.01, validator=base_validators.in_range(min_value=1e-9, max_value=1e9)
     )
+
+    clearance_weight: float = field(
+        default=0.5, validator=base_validators.in_range(min_value=0.0, max_value=1e3)
+    )  # Weight of the clearance cost against the path length, used by the 'PathLengthAndClearanceObjective'
 
 
 class OMPLGeometric:
@@ -92,6 +118,10 @@ class OMPLGeometric:
         # create a simple setup object
         self._ompl_setup = geometric.SimpleSetup(self.state_space)
 
+        self._check_planner_objective(
+            self._config.planner_id, self._config.optimization_objective
+        )
+
         # Set the selected planner
         self._set_planner()
 
@@ -124,17 +154,16 @@ class OMPLGeometric:
             nested_root_name = root_name + ".ompl"
         else:
             nested_root_name = "ompl"
-        self._config.from_file(config_file, nested_root_name=nested_root_name)
+        # Load and check the new config on a copy: an invalid file raises and
+        # leaves the planner as it was
+        config = deepcopy(self._config)
+        config.from_file(config_file, nested_root_name=nested_root_name)
 
         if not planner_id:
-            planner_id = self._config.planner_id
-
-        elif planner_id in self.available_planners:
-            self._config.planner_id = planner_id
-        else:
-            raise ValueError(
-                f"Selected planner is invalid. Available supported planners are: {self.available_planners.keys()}"
-            )
+            planner_id = config.planner_id
+        self._check_planner_supported(planner_id)
+        config.planner_id = planner_id
+        self._check_planner_objective(planner_id, config.optimization_objective)
 
         # configure the planner from file
         planner_name = planner_id.split(".")[-1]
@@ -143,6 +172,7 @@ class OMPLGeometric:
 
         planner_params.from_file(config_file, nested_root_name + "." + planner_name)
 
+        self._config = config
         self._set_planner(planner_params, planner_id)
         self._set_optimization_objective()
 
@@ -162,9 +192,30 @@ class OMPLGeometric:
             ompl_setup=self._ompl_setup,
             map_resolution=self._config.map_resolution,
         )
+        if self._uses_clearance_objective:
+            # Implemented in the C++ planner, which owns the clearance map
+            self._cpp_planner.set_path_length_and_clearance_objective(
+                clearance_weight=self._config.clearance_weight
+            )
         # The new planner has an empty collision map, give it the last map back
         if self._map_3d is not None:
             self._cpp_planner.set_map(map_3d=self._map_3d)
+
+    @property
+    def _uses_clearance_objective(self) -> bool:
+        return (
+            self._config.optimization_objective
+            == optimization_objectives["length_and_clearance"]
+        )
+
+    def _check_planner_supported(self, planner_id: str):
+        """
+        :raises ValueError: If the planner is not one of the supported planners
+        """
+        if planner_id not in self.available_planners:
+            raise ValueError(
+                f"Selected planner '{planner_id}' is not supported. Supported planners are: {list(self.available_planners.keys())}"
+            )
 
     def set_map(self, map_3d: np.ndarray):
         """
@@ -177,14 +228,57 @@ class OMPLGeometric:
         # Kept (not copied) to restore the map when the planner is reconfigured
         self._map_3d = map_3d
 
+    @staticmethod
+    def _check_planner_objective(planner_id: str, objective: str):
+        """
+        Check that the planner can plan with the objective
+
+        :raises ValueError: A planner that cannot plan with the clearance objective (TRRT)
+        """
+        if (
+            objective == optimization_objectives["length_and_clearance"]
+            and planner_id in CLEARANCE_INCOMPATIBLE_PLANNERS
+        ):
+            raise ValueError(
+                f"{planner_id} cannot plan with the {objective}: "
+                "it rejects moves into states of higher cost, so it does not get through "
+                "gaps between obstacles. Use an optimizing planner, e.g. "
+                "ompl.geometric.RRTstar or ompl.geometric.PRMstar"
+            )
+
     def _set_optimization_objective(self):
         """
         Set the path optimization objective from config
         """
-        optimization_objective = getattr(base, self._config.optimization_objective)(
-            self._ompl_setup.getSpaceInformation()
-        )
+        planner_id = self._config.planner_id
+        self._check_planner_objective(planner_id, self._config.optimization_objective)
+        if self._uses_clearance_objective and planner_id not in OPTIMIZING_PLANNERS:
+            logger.warning(
+                f"{planner_id} stops at its first path and only uses the "
+                f"{self._config.optimization_objective} when shortening it: expect longer "
+                "paths with little clearance gain. Use an optimizing planner, e.g. "
+                "ompl.geometric.RRTstar or ompl.geometric.PRMstar"
+            )
+        space_info = self._ompl_setup.getSpaceInformation()
+        if self._uses_clearance_objective:
+            # The C++ planner replaces it with the clearance objective when
+            # created (see _init_cpp_planner)
+            optimization_objective = base.PathLengthOptimizationObjective(space_info)
+        else:
+            optimization_objective = getattr(
+                base, self._config.optimization_objective
+            )(space_info)
         self._ompl_setup.setOptimizationObjective(optimization_objective)
+
+    @property
+    def is_exact_solution(self) -> bool:
+        """
+        Whether the last solution reaches the goal. solve() also returns approximate solutions: a path to the state closest to the goal the planner could reach (goal unreachable, inside an obstacle, or not found within the planning timeout)
+
+        :return: True if the last solve() found a path reaching the goal
+        :rtype: bool
+        """
+        return self._cpp_planner.is_exact_solution()
 
     @property
     def path_cost(self) -> float:
@@ -304,6 +398,8 @@ class OMPLGeometric:
             else:
                 self._config.planner_id = planner_id
 
+            self._check_planner_supported(planner_id)
+
             self.planner = eval(
                 "%s(self._ompl_setup.getSpaceInformation())" % planner_id
             )
@@ -331,14 +427,24 @@ class OMPLGeometric:
             resolution=map_meta_data["resolution"],
         )
 
-    def solve(self) -> ompl.geometric.PathGeometric:
+    def solve(
+        self, stop_at_first_solution: bool = False, replan: bool = False
+    ) -> ompl.geometric.PathGeometric:
         """
         Solve the problem using a given planner
+
+        :param stop_at_first_solution: Return as soon as a path reaching the goal is found, instead of letting optimizing planners improve it until the planning timeout, defaults to False
+        :type stop_at_first_solution: bool, optional
+        :param replan: Whether this is a new plan towards a goal that already has a path: plans within replanning_timeout instead of planning_timeout (when set), defaults to False
+        :type replan: bool, optional
 
         :return: Solution (Path points) or None if no solution is found
         :rtype: ompl.geometric.PathGeometric
         """
-        solved = self._cpp_planner.solve(self._config.planning_timeout)
+        timeout = self._config.planning_timeout
+        if replan and self._config.replanning_timeout is not None:
+            timeout = self._config.replanning_timeout
+        solved = self._cpp_planner.solve(timeout, stop_at_first_solution)
 
         if solved:
             self.solution = self._cpp_planner.get_solution()

@@ -119,9 +119,41 @@ def initializePlanners(
 
 optimization_objectives = {
     "length": "PathLengthOptimizationObjective",
-    "max_min_clearance": "MaximizeMinClearanceObjective",
+    "length_and_clearance": "PathLengthAndClearanceObjective",  # Path length plus a cost for driving close to obstacles, weighted by
+    # OMPLGeometricConfig.clearance_weight.
     "mechanical_work": "MechanicalWorkOptimizationObjective",
 }
+
+# Planners that use the optimization objective while planning improving
+# the path until the planning timeout.
+# PRM and LazyPRM are not asymptotically optimal,
+# but they keep growing their
+# roadmap until the timeout and search it for the lowest cost path.
+OPTIMIZING_PLANNERS = {
+    f"ompl.geometric.{name}"
+    for name in (
+        "RRTstar",
+        "InformedRRTstar",
+        "RRTsharp",
+        "RRTXstatic",
+        "PRM",
+        "LazyPRM",
+        "PRMstar",
+        "LazyPRMstar",
+        "BITstar",
+        "ABITstar",
+        "AITstar",
+        "FMT",
+        "BFMT",
+        "LBTRRT",
+    )
+}
+
+# Planners that cannot plan with the clearance objective.
+# TRRT rejects moves into states of higher cost,
+# and the clearance cost always rises near
+# obstacles, so it never gets through gaps.
+CLEARANCE_INCOMPATIBLE_PLANNERS = {"ompl.geometric.TRRT"}
 
 map_types = {0: Any, 1: bool, 2: "enum", 3: int, 4: float}
 
