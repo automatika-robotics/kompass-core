@@ -1,6 +1,7 @@
 #include "datatypes/path.h"
 #include "utils/logger.h"
 #include "utils/spline.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <stdexcept>
@@ -172,9 +173,9 @@ void Path::interpolate(double max_interpolation_point_dist,
         "At least two points are required to perform interpolation.");
   }
 
-  // NOTE: A hermite fit needs neighbours to estimate its end slopes, so with two
-  // points it bulges away from the straight segment they describe. Change it to
-  // LINREAR which is exact for that case
+  // NOTE: A hermite fit needs neighbours to estimate its end slopes, so with
+  // two points it bulges away from the straight segment they describe. Change
+  // it to LINREAR which is exact for that case
   if (current_size_ == 2 && type == InterpolationType::HERMITE_SPLINE) {
     LOG_DEBUG("Interpolating a two point path as LINEAR instead of "
               "HERMITE_SPLINE");
@@ -232,10 +233,13 @@ void Path::interpolate(double max_interpolation_point_dist,
   spline_y.set_points(s_vals, y_vals, sp_type);
 
   // --- Output Vector Resizing ---
-  // Calculate exact size needed
-  size_t new_size = static_cast<size_t>(current_total_length_ /
-                                        max_interpolation_point_dist) +
-                    1;
+  // Evenly spaced points from the start to the exact end of the path, as far
+  // apart as possible within max_interpolation_point_dist
+  const double spacings = current_total_length_ / max_interpolation_point_dist;
+  const size_t segments = std::max<size_t>(
+      1, static_cast<size_t>(std::ceil(spacings * (1.0 - 1e-6))));
+  const double spacing = current_total_length_ / segments;
+  const size_t new_size = segments + 1;
 
   // Resize Eigen vectors (this resets data, but we saved it in x_vals/y_vals)
   resize(new_size);
@@ -247,20 +251,13 @@ void Path::interpolate(double max_interpolation_point_dist,
 
   // --- Interpolation Loop ---
   size_t idx = 0;
-  // Iterate by distance arc distance 's'
-  for (double s = 0.0; s <= current_total_length_ && idx < new_size;
-       s += max_interpolation_point_dist) {
+  for (; idx < new_size; ++idx) {
+    // The last point exactly at the end, free of rounding
+    const double s =
+        (idx + 1 == new_size) ? current_total_length_ : idx * spacing;
     accumulated_path_length_[idx] = s;
     X_[idx] = static_cast<float>(spline_x(s));
     Y_[idx] = static_cast<float>(spline_y(s));
-    idx++;
-  }
-
-  // Add the last point at effective_len
-  if (idx < new_size && idx > 0) {
-    X_[idx] = static_cast<float>(spline_x(current_total_length_));
-    Y_[idx] = static_cast<float>(spline_y(current_total_length_));
-    idx++;
   }
 
   interpolated_ = true;
@@ -305,8 +302,8 @@ void Path::segment(double pathSegmentLength, size_t maxPointsPerSegment) {
   segment_indices_.clear();
   segment_indices_.push_back(0);
 
-  // NOTE: If segmentation is called without prior interpolated, the cumulated path
-  // length won't be pre-computed
+  // NOTE: If segmentation is called without prior interpolated, the cumulated
+  // path length won't be pre-computed
   if (!interpolated_) {
     accumulated_path_length_.resize(current_size_ - 1);
     // Calculate accumulated path length
