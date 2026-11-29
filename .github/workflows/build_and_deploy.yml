@@ -12,6 +12,8 @@ on:
 jobs:
   build_wheels:
     strategy:
+      # An aarch64 failure must not cancel the x86 jobs and hide their results
+      fail-fast: false
       matrix:
         os-arch:
           - { os: ubuntu-latest, arch: x86_64 }

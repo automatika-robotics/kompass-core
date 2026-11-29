@@ -206,9 +206,6 @@ def create_config_class(name: str, conf: dict) -> type:
     # Manual fix of error in default value : suggested range os set to [8,1,1000] and default value was set to 0
     if name in ["LazyPRM", "PRM"]:
         conf["max_nearest_neighbors"] = ("Max nearest neighbors", 3, [8, 1, 1000], 8)
-    if name == "RRTstar":
-        # to fix error RRTstar: OrderedSampling requires either informed sampling or rejection sampling
-        conf["informed_sampling"] = ("Informed sampling", 1, "", 1)
 
     conf = {key: create_field(val) for key, val in conf.items()}
     return make_class(name, conf, bases=(BaseAttrs,))

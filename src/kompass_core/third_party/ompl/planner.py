@@ -283,10 +283,10 @@ class OMPLGeometric:
     @property
     def path_cost(self) -> float:
         """
-        Getter of solution path cost using the configured optimization objective
+        Cost of the last solution under the configured optimization objective, computed when solve() returns, on the map the path was planned on. 0 if the last solve() failed
 
         :return: Path cost
-        :rtype: float | None
+        :rtype: float
         """
         return self._cpp_planner.get_cost()
 
@@ -365,9 +365,18 @@ class OMPLGeometric:
             raise AttributeError(
                 "Planner is not set yet. select a planner using set_planner before setting parameters"
             )
-        inst_dict = asdict(config)
-        for key, value in inst_dict.items():
-            self.planner.params().setParam(key, str(value))
+        params = self.planner.params()
+        for key, value in asdict(config).items():
+            # RRT* family: setting ordered sampling logs an OMPL error ("requires
+            # either informed sampling or rejection sampling") even when turning
+            # it off, so skip it when it is already off
+            if (
+                key == "ordered_sampling"
+                and not value
+                and params[key].getValue() in ("0", "false")
+            ):
+                continue
+            params.setParam(key, str(value))
 
     @property
     def planner_id(self) -> str:
