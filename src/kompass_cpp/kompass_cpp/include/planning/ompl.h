@@ -100,7 +100,9 @@ public:
   std::optional<ompl::geometric::PathGeometric> getPath() const;
 
   /**
-   * @brief Get the Cost object
+   * @brief Cost of the last solution under the optimization objective, as
+   * scored at the end of solve() on the map it was planned on (0 without a
+   * solution)
    *
    * @return float
    */
@@ -122,6 +124,7 @@ public:
 private:
   bool gotSolution_ = false;
   bool exactSolution_ = false;
+  float solution_cost_ = 0.0f; // cost of the last solution, set by solve()
 
   bool solved_once_ = false; //  planner was asked to solve at least once
                              //  before, so it is set up and safe to clear

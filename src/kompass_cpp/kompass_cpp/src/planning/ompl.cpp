@@ -434,9 +434,14 @@ bool OMPL2DGeometricPlanner::solve(double planning_timeout,
     if (exactSolution_) {
       endOnGoal();
     }
+    // Scored now, on the map it was planned on
+    solution_cost_ = float(setup_->getSolutionPath()
+                               .cost(setup_->getOptimizationObjective())
+                               .value());
   } else {
     LOG_ERROR("OMPL planner failed to find path, status = ", state.asString());
     gotSolution_ = false;
+    solution_cost_ = 0.0f;
   }
   return gotSolution_;
 }
@@ -511,13 +516,7 @@ OMPL2DGeometricPlanner::getPath() const {
 }
 
 float OMPL2DGeometricPlanner::getCost() const {
-  auto solution = this->getPath();
-  if (solution) {
-    auto optimization_objective = setup_->getOptimizationObjective();
-    ompl::base::Cost cost = solution->cost(optimization_objective);
-    return float(cost.value());
-  }
-  return 0.0f;
+  return gotSolution_ ? solution_cost_ : 0.0f;
 }
 
 bool OMPL2DGeometricPlanner::state_validity_checker(
