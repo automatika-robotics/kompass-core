@@ -417,7 +417,10 @@ def test_configure_drops_previous_solution():
     planner = make_planner("ompl.geometric.RRTConnect", planning_timeout=1.0)
     map_meta = planner.map_meta
     config_file = os.path.join(dir_name, "resources", "ompl", "testing_params.yaml")
-    near_goal = (2.0, 1.0, 0.0)  # 1.2 m straight path, cheaper than any path to GOAL
+    # 1.2 m straight path, cheaper than any path to GOAL. Not at the start's
+    # heading: a best path as long as the start-goal distance collapses the
+    # ellipse of OMPL's informed sampler, whose width can then be NaN (aarch64)
+    near_goal = (2.0, 1.0, 1.0)
     for planner_id in ("ompl.geometric.EST", "ompl.geometric.RRTstar"):
         for stop_at_first_solution in (False, True):
             planner.setup_problem(map_meta, *START, *near_goal)
@@ -426,6 +429,43 @@ def test_configure_drops_previous_solution():
             planner.setup_problem(map_meta, *START, *GOAL)
             path = planner.solve(stop_at_first_solution=stop_at_first_solution)
             assert path is not None and planner.is_exact_solution and ends_at(path, GOAL)
+
+
+def test_configure_keeps_rrtstar_sampling_defaults():
+    """
+    configure() used to force informed sampling on for RRT*. With a best path
+    as long as the start-goal distance, OMPL's informed sampler can compute a
+    NaN ellipse width (aarch64) and corrupt the tree.
+    """
+    planner = make_planner("ompl.geometric.RRTConnect")
+    config_file = os.path.join(dir_name, "resources", "ompl", "testing_params.yaml")
+    planner.configure(config_file, root_name="ompl_tester", planner_id="ompl.geometric.RRTstar")
+    params = planner.planner_params
+    assert params["informed_sampling"].getValue() == "0"
+    assert params["ordered_sampling"].getValue() == "0"
+
+
+def test_path_cost_ignores_later_map():
+    """
+    path_cost is the cost the path was planned with. With the clearance
+    objective, scoring it again on read would score the old path on a map set
+    after solve(), and rebuild the distance map from points set_map may be
+    rewriting from another thread.
+    """
+    planner = make_planner(
+        "ompl.geometric.RRTConnect",
+        planning_timeout=1.0,
+        optimization_objective="PathLengthAndClearanceObjective",
+    )
+    planner.setup_problem(planner.map_meta, *START, *GOAL)
+    path = planner.solve()
+    assert path is not None
+    cost = planner.path_cost
+    assert cost > path.length()
+    # A map with obstacles right on the path: its clearance would drop to 0
+    xy = path_to_xy(path)
+    planner.set_map(np.column_stack((xy, np.full(len(xy), 0.1))))
+    assert planner.path_cost == cost
 
 
 if __name__ == "__main__":
