@@ -41,12 +41,6 @@ class OMPLGeometricConfig(BaseAttrs):
             base_validators.in_range(min_value=1e-6, max_value=1e6)
         ),
     )
-    simplification_timeout: float = field(
-        default=1.0, validator=base_validators.in_range(min_value=1e-6, max_value=1e6)
-    )  # seconds
-    goal_tolerance: float = field(
-        default=1e-3, validator=base_validators.in_range(min_value=1e-9, max_value=1e3)
-    )
 
     optimization_objective: str = field(
         default=optimization_objectives["length"],
@@ -54,10 +48,6 @@ class OMPLGeometricConfig(BaseAttrs):
     )
 
     planner_id: str = field(default="ompl.geometric.TRRT")
-
-    optimization_objective_threshold: float = field(
-        default=1.0, validator=base_validators.in_range(min_value=1e-9, max_value=1e3)
-    )
 
     map_resolution: float = field(
         default=0.01, validator=base_validators.in_range(min_value=1e-9, max_value=1e9)
