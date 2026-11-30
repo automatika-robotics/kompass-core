@@ -250,6 +250,10 @@ void OMPL2DGeometricPlanner::setupProblem(double start_x, double start_y,
                                           double start_yaw, double goal_x,
                                           double goal_y, double goal_yaw) {
   setup_->getProblemDefinition()->clearSolutionPaths();
+  // The previous solution belongs to the previous problem
+  gotSolution_ = false;
+  exactSolution_ = false;
+  solution_cost_ = 0.0f;
   // Check if solved before clearing, as clearing a planner that was never set
   // up is not safe in every planner
   if (solved_once_ && setup_->getPlanner()) {
@@ -318,6 +322,11 @@ void OMPL2DGeometricPlanner::setMotionCheckResolution() {
     position_step = std::max(
         position_step, 2.0 * std::sqrt(2.0 * rho * depth - depth * depth));
   }
+  // OMPL splits a motion into as many checks as the larger of the position and
+  // rotation step counts, so one check can both move and turn the robot by a
+  // full step: an outline that turns gets half of the budget for each
+  const double share = outline_rotates_ ? 0.5 : 1.0;
+  position_step *= share;
   // OMPL takes the step as a fraction of the extent, strictly inside (0, 1)
   const auto fraction = [](double step, double extent) {
     return std::clamp(step / extent, 1e-9, 1.0 - 1e-9);
@@ -330,7 +339,8 @@ void OMPL2DGeometricPlanner::setMotionCheckResolution() {
   if (outline_rotates_) {
     rotation_step = std::min(
         rotation_step,
-        2.0 * depth / std::max(double(collision_checker_->getRadius()), 1e-6));
+        share * 2.0 * depth /
+            std::max(double(collision_checker_->getRadius()), 1e-6));
   }
   rotation->setLongestValidSegmentFraction(
       fraction(rotation_step, rotation->getMaximumExtent()));
@@ -395,11 +405,32 @@ void OMPL2DGeometricPlanner::buildDistanceMap() {
 
 bool OMPL2DGeometricPlanner::solve(double planning_timeout,
                                    bool stop_at_first_solution) {
+  gotSolution_ = false;
+  exactSolution_ = false;
+  solution_cost_ = 0.0f;
+  // Set up before the clock starts: the planning timeout is for planning only
+  if (objective_uses_clearance_ && distance_map_outdated_) {
+    buildDistanceMap();
+  }
+  setup_->setup();
+  // Only now is the planner set up, and safe to clear for the next problem
+  solved_once_ = true;
+
   auto termination =
       ompl::base::timedPlannerTerminationCondition(planning_timeout);
   const auto objective = setup_->getOptimizationObjective();
-  const ompl::base::Cost cost_threshold =
-      objective ? objective->getCostThreshold() : ompl::base::Cost();
+  // Puts the objective's cost threshold back however solve() returns, so a
+  // throwing solve cannot leave later solves stopping at their first path
+  struct CostThresholdGuard {
+    ompl::base::OptimizationObjectivePtr objective;
+    ompl::base::Cost threshold;
+    ~CostThresholdGuard() {
+      if (objective) {
+        objective->setCostThreshold(threshold);
+      }
+    }
+  } threshold_guard{objective, objective ? objective->getCostThreshold()
+                                         : ompl::base::Cost()};
   if (stop_at_first_solution) {
     // Optimizing planners otherwise keep improving the path until the timeout.
     // They stop once their best path satisfies the objective, and any path
@@ -412,14 +443,7 @@ bool OMPL2DGeometricPlanner::solve(double planning_timeout,
         termination, ompl::base::exactSolnPlannerTerminationCondition(
                          setup_->getProblemDefinition()));
   }
-  solved_once_ = true;
-  if (objective_uses_clearance_ && distance_map_outdated_) {
-    buildDistanceMap();
-  }
   auto state = setup_->solve(termination);
-  if (stop_at_first_solution && objective) {
-    objective->setCostThreshold(cost_threshold);
-  }
   exactSolution_ = state == ompl::base::PlannerStatus::EXACT_SOLUTION;
   if (state == ompl::base::PlannerStatus::APPROXIMATE_SOLUTION or
       state == ompl::base::PlannerStatus::EXACT_SOLUTION) {
@@ -440,8 +464,6 @@ bool OMPL2DGeometricPlanner::solve(double planning_timeout,
                                .value());
   } else {
     LOG_ERROR("OMPL planner failed to find path, status = ", state.asString());
-    gotSolution_ = false;
-    solution_cost_ = 0.0f;
   }
   return gotSolution_;
 }
