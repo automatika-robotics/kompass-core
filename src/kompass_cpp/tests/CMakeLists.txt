@@ -107,3 +107,8 @@ if(AdaptiveCpp_FOUND)
   target_compile_definitions(dwa_test PRIVATE GPU=1)
   add_sycl_to_target(TARGET dwa_test SOURCES dwa_test.cpp)
 endif()
+
+# Path interpolation tests
+add_executable(path_test path_test.cpp)
+target_link_libraries(path_test PRIVATE ${MODULE_NAME} Boost::headers)
+add_test(path_tests path_test)
