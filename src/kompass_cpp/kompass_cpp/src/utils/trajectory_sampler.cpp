@@ -167,6 +167,8 @@ void TrajectorySampler::getAdmissibleTrajsFromVel(
   int idx = 0;
   path.add(idx, start_pose.x, start_pose.y);
   bool is_collision = false;
+  // Path index of the last pose before a collision. Step i moves the robot
+  // from path point i to path point i + 1
   size_t last_free_index{numPointsPerTrajectory - 1};
 
   for (size_t i = 0; i < (numPointsPerTrajectory - 1); ++i) {
@@ -183,23 +185,22 @@ void TrajectorySampler::getAdmissibleTrajsFromVel(
     }
 
     if (is_collision) {
-      if (i > 0) {
-        last_free_index = i - 1;
-      }
+      // Point i + 1 collides, point i (the start pose for i = 0) is free
+      last_free_index = i;
       break;
     }
     simulated_velocities.add(i, vel);
     path.add(i + 1, simulated_pose.x, simulated_pose.y);
   }
 
-  if (!drop_samples_ && is_collision && last_free_index > numCtrlPoints_ &&
+  // Keep a sample that collides only after the control horizon (with two
+  // steps of margin): the robot drives it up to its last free pose and stops
+  if (!drop_samples_ && is_collision && last_free_index > numCtrlPoints_ + 1 &&
       last_free_index < numPointsPerTrajectory - 1) {
     auto last_free_point = path.getIndex(last_free_index);
-    for (size_t j = last_free_index + 1; j < (numPointsPerTrajectory - 1);
-         ++j) {
-      // Add zero vel
+    // Steps from the last free pose on: zero velocity, the robot stays there
+    for (size_t j = last_free_index; j < (numPointsPerTrajectory - 1); ++j) {
       simulated_velocities.add(j, Velocity2D(0.0, 0.0, 0.0));
-      // Robot stays at the last simulated point
       path.add(j + 1, last_free_point.x(), last_free_point.y());
     }
     is_collision = false;
