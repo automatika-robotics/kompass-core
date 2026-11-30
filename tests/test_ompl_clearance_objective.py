@@ -257,18 +257,19 @@ def run(planner_id="ompl.geometric.RRTstar", timeout=3.0, trials=1, show=False):
 
 
 def test_clearance_objective():
-    runs = run(trials=2, timeout=2.0)
+    runs = run(trials=3, timeout=1.0)
     for results in runs.values():
         assert all(r["solved"] and r["reached_goal"] for r in results)
-    length_clearance = np.mean(
+    # Medians: one unlucky plan does not decide the comparison
+    length_clearance = np.median(
         [r["clearance"] for r in runs[optimization_objectives["length"]]]
     )
-    combined_clearance = np.mean(
+    combined_clearance = np.median(
         [r["clearance"] for r in runs[optimization_objectives["length_and_clearance"]]]
     )
-    # Path length paths touch the obstacle corners, the combined objective keeps
-    # about 0.2 m away (benchmark: 0.10-0.34 m on average)
-    assert combined_clearance > length_clearance + 0.05
+    # Path length paths touch the obstacle corners (0.02-0.03 m over 16 plans),
+    # the combined objective keeps 0.21-0.30 m away
+    assert combined_clearance > length_clearance + 0.1
 
 
 def test_clearance_weight_default():
@@ -344,6 +345,7 @@ def test_configure_switches_planner_and_objective(tmp_path):
     [
         ("ompl.geometric.RRTConnect", True),
         ("ompl.geometric.KPIECE1", True),
+        ("ompl.geometric.LBTRRT", True),
         ("ompl.geometric.PRM", False),
         ("ompl.geometric.LazyPRM", False),
         ("ompl.geometric.RRTstar", False),
@@ -358,7 +360,7 @@ def test_non_optimizing_planner_warning(monkeypatch, planner_id, warns):
         planner_id,
         optimization_objective=optimization_objectives["length_and_clearance"],
     )
-    assert any("stops at its first path" in w for w in warnings) == warns
+    assert any("only uses it when shortening" in w for w in warnings) == warns
 
 
 def test_stop_at_first_solution():
@@ -443,6 +445,17 @@ def test_configure_keeps_rrtstar_sampling_defaults():
     params = planner.planner_params
     assert params["informed_sampling"].getValue() == "0"
     assert params["ordered_sampling"].getValue() == "0"
+
+
+def test_new_problem_drops_solution():
+    """A new problem has no solution until it is solved"""
+    planner = make_planner("ompl.geometric.RRTConnect", planning_timeout=1.0)
+    planner.setup_problem(planner.map_meta, *START, *GOAL)
+    assert planner.solve() is not None and planner.is_exact_solution
+    planner.setup_problem(planner.map_meta, *START, *GOAL)
+    assert planner._cpp_planner.get_solution() is None
+    assert not planner.is_exact_solution
+    assert planner.path_cost == 0.0
 
 
 def test_path_cost_ignores_later_map():

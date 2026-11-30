@@ -60,6 +60,8 @@ docs/Makefile
 
 # Ignore test results
 tests/logs/
+# OMPL clearance benchmark output (raw results and generated report)
+src/kompass_cpp/benchmarks/ompl_clearance/results/
 tests/*.png
 tests/*.PNG
 tests/*.csv
