@@ -297,7 +297,6 @@ NB_MODULE(omplpy, m) {
       .def(py::init<const ob::SpaceInformationPtr &>())
       .doc() = "Lower Bound Tree Rapidly-exploring Random Trees";
 
-
   py::class_<og::LazyPRM, ob::Planner>(m_geometric, "LazyPRM")
       .def(py::init<const ob::SpaceInformationPtr &>())
       .doc() = "Lazy Probabilistic RoadMap planner";
@@ -351,7 +350,6 @@ NB_MODULE(omplpy, m) {
   py::class_<og::TRRT, ob::Planner>(m_geometric, "TRRT")
       .def(py::init<const ob::SpaceInformationPtr &>())
       .doc() = "Transition-based Rapidly-exploring Random Trees";
-
 
   py::class_<og::SBL, ob::Planner>(m_geometric, "SBL")
       .def(py::init<const ob::SpaceInformationPtr &>())

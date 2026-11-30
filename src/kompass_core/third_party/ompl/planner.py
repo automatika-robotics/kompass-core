@@ -64,8 +64,9 @@ class OMPLGeometricConfig(BaseAttrs):
     )
 
     clearance_weight: float = field(
-        default=0.5, validator=base_validators.in_range(min_value=0.0, max_value=1e3)
-    )  # Weight of the clearance cost against the path length, used by the 'PathLengthAndClearanceObjective'
+        default=0.5,
+        validator=base_validators.in_range(min_value=1e-9, max_value=1e3),
+    )  # Only used when using 'PathLengthAndClearanceObjective'.
 
 
 class OMPLGeometric:
@@ -254,9 +255,10 @@ class OMPLGeometric:
         self._check_planner_objective(planner_id, self._config.optimization_objective)
         if self._uses_clearance_objective and planner_id not in OPTIMIZING_PLANNERS:
             logger.warning(
-                f"{planner_id} stops at its first path and only uses the "
-                f"{self._config.optimization_objective} when shortening it: expect longer "
-                "paths with little clearance gain. Use an optimizing planner, e.g. "
+                f"{planner_id} does not plan with the "
+                f"{self._config.optimization_objective}, it only uses it when shortening "
+                "the path: expect longer paths with little clearance gain. Use an "
+                "optimizing planner, e.g. "
                 "ompl.geometric.RRTstar or ompl.geometric.PRMstar"
             )
         space_info = self._ompl_setup.getSpaceInformation()

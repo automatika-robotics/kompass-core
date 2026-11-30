@@ -145,7 +145,6 @@ OPTIMIZING_PLANNERS = {
         "AITstar",
         "FMT",
         "BFMT",
-        "LBTRRT",
     )
 }
 
