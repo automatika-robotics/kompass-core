@@ -302,13 +302,15 @@ void Path::segment(double pathSegmentLength, size_t maxPointsPerSegment) {
   segment_indices_.clear();
   segment_indices_.push_back(0);
 
-  // NOTE: If segmentation is called without prior interpolated, the cumulated
-  // path length won't be pre-computed
+  // NOTE: interpolate() computes the length along the path up to each point.
+  // Without it, compute it here: one entry per point, from 0 at the start
+  // (segments and the goal cost read it per point)
   if (!interpolated_) {
-    accumulated_path_length_.resize(current_size_ - 1);
-    // Calculate accumulated path length
-    for (size_t i = 0; i < current_size_ - 1; ++i) {
-      accumulated_path_length_[i] = distance(getIndex(i), getIndex(i + 1));
+    accumulated_path_length_.resize(current_size_);
+    accumulated_path_length_[0] = 0.0f;
+    for (size_t i = 1; i < current_size_; ++i) {
+      accumulated_path_length_[i] = accumulated_path_length_[i - 1] +
+                                    distance(getIndex(i - 1), getIndex(i));
     }
   }
 
