@@ -53,10 +53,15 @@ class OMPLGeometricConfig(BaseAttrs):
         default=0.01, validator=base_validators.in_range(min_value=1e-9, max_value=1e9)
     )
 
+    # Weight of the clearance cost against the path length, only used with
+    # 'PathLengthAndClearanceObjective'. Clearance is measured from the circle
+    # around the robot (its circumscribed radius), a lower bound for any other
+    # shape: a long box robot reads little or no clearance in a passage it fits
+    # through sideways, so higher weights push it onto wider detours
     clearance_weight: float = field(
         default=0.5,
         validator=base_validators.in_range(min_value=1e-9, max_value=1e3),
-    )  # Only used when using 'PathLengthAndClearanceObjective'.
+    )
 
 
 class OMPLGeometric:
