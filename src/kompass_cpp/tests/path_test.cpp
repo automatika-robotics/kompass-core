@@ -111,3 +111,34 @@ BOOST_AUTO_TEST_CASE(test_spline_path_ends_on_last_point) {
     }
   }
 }
+
+BOOST_AUTO_TEST_CASE(test_segment_without_interpolation) {
+  // Edges of 1, 2, 3 and 0.5 m: lengths along the path 0, 1, 3, 6 and 6.5 m
+  auto path =
+      makePath({{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 2.0f}, {4.0f, 2.0f},
+                {4.0f, 2.5f}});
+  path.segment(2.0, 100);
+
+  const std::vector<float> expected{0.0f, 1.0f, 3.0f, 6.0f, 6.5f};
+  for (size_t i = 0; i < expected.size(); ++i) {
+    BOOST_TEST_CONTEXT("point " << i) {
+      BOOST_TEST(std::abs(path.getDistanceAtIndex(i) - expected[i]) <
+                 kTolerance);
+    }
+  }
+  BOOST_TEST(std::abs(path.getDistanceAtIndex(4) - path.totalPathLength()) <
+             kTolerance);
+
+  // A new segment starts once one reaches 2 m: at points 2 (3 m) and 3 (6 m)
+  BOOST_TEST(path.getNumSegments() == 3u);
+  const std::vector<size_t> starts{0, 2, 3};
+  for (size_t s = 0; s < starts.size(); ++s) {
+    const auto segment = path.getSegment(s);
+    BOOST_TEST_CONTEXT("segment " << s) {
+      BOOST_TEST(segment.getStartIndex() == starts[s]);
+      // A segment's lengths are those of the whole path from its start
+      BOOST_TEST(segment.getAccumulatedLengthsPointer()[0] ==
+                 expected[starts[s]]);
+    }
+  }
+}
