@@ -8,7 +8,7 @@ using namespace Kompass;
 
 // Path::interpolate spaces points evenly along the path, as far apart as the
 // maximum distance allows, and ends exactly on the last point of the path.
-// Paths have at least three points: the spline library asserts on two.
+// Two point paths and repeated points are handled by interpolate itself.
 
 namespace {
 
@@ -141,4 +141,61 @@ BOOST_AUTO_TEST_CASE(test_segment_without_interpolation) {
                  expected[starts[s]]);
     }
   }
+}
+
+BOOST_AUTO_TEST_CASE(test_two_point_path) {
+  // Every interpolation type follows the straight line between the two points
+  const auto path = makePath({{0.0f, 0.0f}, {3.0f, 4.0f}});
+  for (const auto type :
+       {Path::InterpolationType::LINEAR, Path::InterpolationType::CUBIC_SPLINE,
+        Path::InterpolationType::HERMITE_SPLINE}) {
+    auto interpolated = path;
+    interpolated.interpolate(0.5, type);
+    checkEnds(interpolated, 0.0f, 0.0f, 3.0f, 4.0f);
+    BOOST_TEST(interpolated.getSize() == 11u);
+    for (size_t i = 0; i < interpolated.getSize(); ++i) {
+      const auto p = interpolated.getIndex(i);
+      BOOST_TEST(std::abs(4.0f * p.x() - 3.0f * p.y()) < kTolerance);
+      BOOST_TEST(std::abs(interpolated.getDistanceAtIndex(i) - 0.5f * i) <
+                 kTolerance);
+    }
+  }
+}
+
+BOOST_AUTO_TEST_CASE(test_repeated_points) {
+  // Repeated points, also at the start and the end, add no length and no NaN
+  const auto path =
+      makePath({{0.0f, 0.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f},
+                {2.0f, 0.0f}, {2.0f, 1.0f}, {2.0f, 1.0f}});
+  for (const auto type :
+       {Path::InterpolationType::LINEAR, Path::InterpolationType::CUBIC_SPLINE,
+        Path::InterpolationType::HERMITE_SPLINE}) {
+    auto interpolated = path;
+    interpolated.interpolate(0.25, type);
+    checkEnds(interpolated, 0.0f, 0.0f, 2.0f, 1.0f);
+    BOOST_TEST(std::abs(interpolated.totalPathLength() - 3.0f) < kTolerance);
+    BOOST_TEST(interpolated.getSize() == 13u);
+    for (size_t i = 0; i < interpolated.getSize(); ++i) {
+      BOOST_TEST(std::isfinite(interpolated.getIndex(i).x()));
+      BOOST_TEST(std::isfinite(interpolated.getIndex(i).y()));
+    }
+  }
+
+  // Repeated points that leave only two distinct ones
+  auto two = makePath({{0.0f, 0.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}});
+  two.interpolate(0.5, Path::InterpolationType::CUBIC_SPLINE);
+  checkEnds(two, 0.0f, 0.0f, 1.0f, 0.0f);
+  BOOST_TEST(two.getSize() == 3u);
+}
+
+BOOST_AUTO_TEST_CASE(test_zero_length_path) {
+  // All points at the same place: the start and the end are kept, no length
+  auto path = makePath({{1.0f, 2.0f}, {1.0f, 2.0f}, {1.0f, 2.0f}});
+  path.interpolate(0.5, Path::InterpolationType::CUBIC_SPLINE);
+  checkEnds(path, 1.0f, 2.0f, 1.0f, 2.0f);
+  BOOST_TEST(path.getSize() == 2u);
+  BOOST_TEST(path.totalPathLength() == 0.0f);
+
+  path.segment(1.0, 100);
+  BOOST_TEST(path.getNumSegments() == 1u);
 }
