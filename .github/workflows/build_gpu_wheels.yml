@@ -12,6 +12,8 @@ on:
 jobs:
   build_gpu_wheels:
     strategy:
+      # An aarch64 failure must not cancel the x86 jobs and hide their results
+      fail-fast: false
       matrix:
         os-arch:
           - { os: ubuntu-22.04, arch: x86_64 }

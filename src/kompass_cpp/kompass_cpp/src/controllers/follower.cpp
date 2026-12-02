@@ -174,20 +174,6 @@ size_t Follower::findClosestSegmentIndex(size_t left, size_t right) {
   }
 }
 
-Path::State Follower::projectPointOnSegment(const Path::Point &a,
-                                            const Path::Point &b,
-                                            double &segment_length) {
-  double ab_x = b.x() - a.x();
-  double ab_y = b.y() - a.y();
-
-  double segment_heading = std::atan2(
-      ab_y,
-      ab_x); // + M_PI_2; // PI/2 is added to measure angle to x axis not y
-  segment_length = std::sqrt(ab_x * ab_x + ab_y + ab_y);
-
-  return Path::State(a.x(), a.y(), segment_heading);
-}
-
 Path::PathPosition Follower::findClosestPointOnSegment(size_t segment_index) {
 
   const Path::Path::View &segment_path = currentPath->getSegment(segment_index);

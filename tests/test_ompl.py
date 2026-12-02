@@ -150,8 +150,6 @@ def ompl_geometric_testing(test_repetitions: int = 10):
     for planner_id in ompl_planner.available_planners.keys():
         solution_time: float = 0.0
         sol_len: float = 0.0
-        if planner_id in ["ompl.geometric.AITstar", "ompl.geometric.LazyLBTRRT"]:
-            continue
         logging.info(
             f"Testing planning with {planner_id}, running {test_repetitions} trials ..."
         )

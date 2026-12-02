@@ -11,7 +11,6 @@
 #include <ompl/base/SpaceInformation.h>
 #include <ompl/base/State.h>
 #include <ompl/base/StateSpace.h>
-#include <ompl/base/objectives/MaximizeMinClearanceObjective.h>
 #include <ompl/base/objectives/MechanicalWorkOptimizationObjective.h>
 #include <ompl/base/objectives/PathLengthOptimizationObjective.h>
 #include <ompl/base/spaces/SE2StateSpace.h>
@@ -35,7 +34,6 @@
 #include <ompl/geometric/planners/prm/PRMstar.h>
 #include <ompl/geometric/planners/rrt/InformedRRTstar.h>
 #include <ompl/geometric/planners/rrt/LBTRRT.h>
-#include <ompl/geometric/planners/rrt/LazyLBTRRT.h>
 #include <ompl/geometric/planners/rrt/LazyRRT.h>
 #include <ompl/geometric/planners/rrt/RRT.h>
 #include <ompl/geometric/planners/rrt/RRTConnect.h>
@@ -44,7 +42,6 @@
 #include <ompl/geometric/planners/rrt/RRTstar.h>
 #include <ompl/geometric/planners/rrt/TRRT.h>
 #include <ompl/geometric/planners/sbl/SBL.h>
-#include <ompl/geometric/planners/sst/SST.h>
 #include <ompl/geometric/planners/stride/STRIDE.h>
 #include <ompl/util/Console.h>
 
@@ -300,10 +297,6 @@ NB_MODULE(omplpy, m) {
       .def(py::init<const ob::SpaceInformationPtr &>())
       .doc() = "Lower Bound Tree Rapidly-exploring Random Trees";
 
-  py::class_<og::LazyLBTRRT, ob::Planner>(m_geometric, "LazyLBTRRT")
-      .def(py::init<const ob::SpaceInformationPtr &>())
-      .doc() = "Rapidly-exploring Random Trees";
-
   py::class_<og::LazyPRM, ob::Planner>(m_geometric, "LazyPRM")
       .def(py::init<const ob::SpaceInformationPtr &>())
       .doc() = "Lazy Probabilistic RoadMap planner";
@@ -357,10 +350,6 @@ NB_MODULE(omplpy, m) {
   py::class_<og::TRRT, ob::Planner>(m_geometric, "TRRT")
       .def(py::init<const ob::SpaceInformationPtr &>())
       .doc() = "Transition-based Rapidly-exploring Random Trees";
-
-  py::class_<og::SST, ob::Planner>(m_geometric, "SST")
-      .def(py::init<const ob::SpaceInformationPtr &>())
-      .doc() = "Sparse Sampling Tree";
 
   py::class_<og::SBL, ob::Planner>(m_geometric, "SBL")
       .def(py::init<const ob::SpaceInformationPtr &>())
@@ -421,12 +410,6 @@ NB_MODULE(omplpy, m) {
       .def(py::init<const ob::SpaceInformationPtr &>())
       .doc() = "An optimization objective which defines path cost using the "
                "idea of mechanical work. To be used in conjunction with TRRT";
-
-  py::class_<ob::MaximizeMinClearanceObjective, ob::OptimizationObjective>(
-      m_base, "MaximizeMinClearanceObjective")
-      .def(py::init<const ob::SpaceInformationPtr &>())
-      .doc() =
-      "Objective for attempting to maximize the minimum clearance along a path";
 
   // logging
   py::enum_<om::LogLevel>(m_util, "LogLevel")

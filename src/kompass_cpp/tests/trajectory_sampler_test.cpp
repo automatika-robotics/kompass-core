@@ -489,3 +489,62 @@ BOOST_AUTO_TEST_CASE(drop_samples_is_taken_from_the_constructor) {
   BOOST_TEST_MESSAGE("dropped=" << dropped << " kept=" << kept);
   BOOST_TEST(dropped < kept);
 }
+
+// A sample kept after a late collision drives to its last free pose and stays
+// there: no point after it steps back along the path, and the velocities are
+// zero from the step that would collide on
+BOOST_AUTO_TEST_CASE(truncated_samples_hold_the_last_free_pose) {
+  // The wall of drop_samples_is_taken_from_the_constructor, 1.5 m ahead
+  const int n = 36;
+  Eigen::VectorXf ranges = Eigen::VectorXf::Constant(n, 20.0f);
+  Eigen::VectorXf angles(n);
+  for (int i = 0; i < n; ++i) {
+    angles(i) = static_cast<float>(i) * 2.0f * M_PI / n;
+    if (angles(i) < 0.5f || angles(i) > 2.0f * M_PI - 0.5f) {
+      ranges(i) = 1.5f;
+    }
+  }
+  const Control::LaserScan wallScan(ranges, angles);
+  const Control::LinearVelocityControlParams x_params(1.0, 5.0, 10.0, 0.05);
+  auto keeping = makeSampler(Control::ControlType::DIFFERENTIAL_DRIVE, x_params,
+                             6, 4, 1,
+                             Control::AngularVelocityControlParams(M_PI, 3.14,
+                                                                   2.0, 3.0),
+                             /*allowReverse*/ true, /*dropSamples*/ false);
+  auto samples = keeping->generateTrajectories(
+      Control::Velocity2D(), Path::State(0.0, 0.0, 0.0, 0.0), wallScan);
+
+  const auto &px = samples->paths.x;
+  const auto &py = samples->paths.y;
+  const auto &vx = samples->velocities.vx;
+  const auto &omega = samples->velocities.omega;
+  const Eigen::Index steps = vx.cols();
+  size_t truncated = 0;
+  for (size_t s = 0; s < samples->size(); ++s) {
+    // First step with no command: the sample was truncated there
+    Eigen::Index stop = steps;
+    for (Eigen::Index k = 0; k < steps; ++k) {
+      if (vx(s, k) == 0.0f && omega(s, k) == 0.0f) {
+        stop = k;
+        break;
+      }
+    }
+    if (stop == steps || stop == 0) {
+      continue;
+    }
+    ++truncated;
+    BOOST_TEST_CONTEXT("sample " << s << ", stopped at step " << stop) {
+      for (Eigen::Index k = stop; k < steps; ++k) {
+        BOOST_TEST(vx(s, k) == 0.0f);
+        BOOST_TEST(omega(s, k) == 0.0f);
+        // Point k + 1 is where step k leads: the held pose
+        BOOST_TEST(px(s, k + 1) == px(s, stop));
+        BOOST_TEST(py(s, k + 1) == py(s, stop));
+      }
+      // The last moving step reaches the held pose
+      BOOST_TEST(px(s, stop) != px(s, stop - 1));
+    }
+  }
+  BOOST_TEST_MESSAGE("truncated samples: " << truncated);
+  BOOST_TEST(truncated > 0u);
+}

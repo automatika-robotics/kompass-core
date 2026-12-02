@@ -48,8 +48,14 @@ void bindings_planning(py::module_ &m) {
           py::arg("map_3d"))
       .def("solve", &Planning::OMPL2DGeometricPlanner::solve,
            py::arg("planning_timeout") = 1.0,
+           py::arg("stop_at_first_solution") = false,
            py::call_guard<py::gil_scoped_release>())
       .def("get_solution", &Planning::OMPL2DGeometricPlanner::getPath)
+      .def("is_exact_solution",
+           &Planning::OMPL2DGeometricPlanner::isExactSolution)
+      .def("set_path_length_and_clearance_objective",
+           &Planning::OMPL2DGeometricPlanner::setPathLengthAndClearanceObjective,
+           py::arg("clearance_weight"), py::arg("clearance_offset") = 0.05)
       .def("set_space_bounds_from_map",
            &Planning::OMPL2DGeometricPlanner::setSpaceBoundsFromMap,
            py::arg("origin_x"), py::arg("origin_y"), py::arg("width"),

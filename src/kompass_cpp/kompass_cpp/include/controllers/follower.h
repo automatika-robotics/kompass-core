@@ -250,18 +250,6 @@ private:
   Path::PathPosition findClosestPointOnSegment(size_t segment_index);
 
   /**
-   * @brief Helper method to find the projection of a point onto a line segment
-   * between two points
-   *
-   * @param a     Point start of the segment
-   * @param b     Point send of the segment
-   * @param segment_length        Segment length to be updated
-   * @return Path::State          Projection state
-   */
-  Path::State projectPointOnSegment(const Path::Point &a, const Path::Point &b,
-                                    double &segment_length);
-
-  /**
    * @brief Get max segment size
    * @return size_t Number of points in the biggest segment possible
    */

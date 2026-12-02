@@ -1,10 +1,10 @@
 import inspect
 from typing import Any, Union
 
-from attrs import field, make_class
-from ...utils.common import BaseAttrs, base_validators
-
 import omplpy as ompl
+from attrs import field, make_class
+
+from ...utils.common import BaseAttrs, base_validators
 
 
 class PlanningAlgorithms(object):
@@ -119,9 +119,39 @@ def initializePlanners(
 
 optimization_objectives = {
     "length": "PathLengthOptimizationObjective",
-    "max_min_clearance": "MaximizeMinClearanceObjective",
+    "length_and_clearance": "PathLengthAndClearanceObjective",  # Path length
+    # plus a cost for driving close to obstacles, weighted by
+    # OMPLGeometricConfig.clearance_weight.
     "mechanical_work": "MechanicalWorkOptimizationObjective",
 }
+
+# NOTE: Planners that use the optimization objective while planning improving
+# the path until the planning timeout.
+# PRM and LazyPRM are not asymptotically optimal, but they keep growing their
+# roadmap until the timeout and search it for the lowest cost path.
+OPTIMIZING_PLANNERS = {
+    f"ompl.geometric.{name}"
+    for name in (
+        "RRTstar",
+        "InformedRRTstar",
+        "RRTsharp",
+        "RRTXstatic",
+        "PRM",
+        "LazyPRM",
+        "PRMstar",
+        "LazyPRMstar",
+        "BITstar",
+        "ABITstar",
+        "AITstar",
+        "FMT",
+        "BFMT",
+    )
+}
+
+# NOTE: Planners that cannot plan with the clearance objective. TRRT rejects moves
+# into states of higher cost, and the clearance cost always rises near
+# obstacles, so it never gets through gaps.
+CLEARANCE_INCOMPATIBLE_PLANNERS = {"ompl.geometric.TRRT"}
 
 map_types = {0: Any, 1: bool, 2: "enum", 3: int, 4: float}
 
@@ -171,12 +201,9 @@ def create_config_class(name: str, conf: dict) -> type:
     :return: BaseAttrs config class
     :rtype: BaseAttrs
     """
-    # Manual fix of error in default value : suggested range os set to [8,1,1000] and default value was set to 0
+    # Manual fix of error in default value : suggested range is set to [8,1,1000] and default value was set to 0
     if name in ["LazyPRM", "PRM"]:
         conf["max_nearest_neighbors"] = ("Max nearest neighbors", 3, [8, 1, 1000], 8)
-    if name == "RRTstar":
-        # to fix error RRTstar: OrderedSampling requires either informed sampling or rejection sampling
-        conf["informed_sampling"] = ("Informed sampling", 1, "", 1)
 
     conf = {key: create_field(val) for key, val in conf.items()}
     return make_class(name, conf, bases=(BaseAttrs,))
