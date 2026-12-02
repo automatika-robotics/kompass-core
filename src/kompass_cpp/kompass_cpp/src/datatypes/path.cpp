@@ -192,7 +192,7 @@ void Path::interpolate(double max_interpolation_point_dist,
   // Reset the effective path length (meters)
   current_total_length_ = 0.0;
 
-  // NOTE: The splines need 's' strictly increasing: a point on top of the
+  // NOTE: The splines need 's' strictly increasing. A point on top of the
   // previous one would divide by zero and fill the path with NaN. Skip those,
   // keeping the last point of the path exact
   constexpr double kMinPointDistance = 1e-6;
@@ -215,8 +215,8 @@ void Path::interpolate(double max_interpolation_point_dist,
     y_vals.push_back(Y_[i]);
   }
 
-  // All points at the same place: nothing to interpolate. Keep the start and
-  // the end, so the path still has a first and a last point
+  // If all points are at the same place there is nothing to interpolate. 
+  // Keep the start and the end, so the path still has a first and a last point
   if (s_vals.size() < 2) {
     const float start_x = X_[0], start_y = Y_[0];
     const float end_x = X_[current_size_ - 1], end_y = Y_[current_size_ - 1];
@@ -232,10 +232,10 @@ void Path::interpolate(double max_interpolation_point_dist,
     return;
   }
 
-  // Two points describe a straight segment, which only a linear fit follows: a
-  // hermite fit needs neighbours to estimate its end slopes and bulges away
-  // from it. The spline library also needs more than two points, so add the
-  // midpoint, which leaves the line unchanged
+  // NOTE: Two points describe a straight segment, which only a linear fit 
+  // follows. A hermite fit needs neighbours to estimate its end slopes and 
+  // bulges away from it. The spline library also needs more than two points, 
+  // so add the midpoint, which leaves the line unchanged
   if (s_vals.size() == 2) {
     if (type != InterpolationType::LINEAR) {
       LOG_DEBUG("Interpolating a two point path as LINEAR");
@@ -336,9 +336,8 @@ void Path::segment(double pathSegmentLength, size_t maxPointsPerSegment) {
   segment_indices_.clear();
   segment_indices_.push_back(0);
 
-  // NOTE: interpolate() computes the length along the path up to each point.
-  // Without it, compute it here: one entry per point, from 0 at the start
-  // (segments and the goal cost read it per point)
+  // NOTE: interpolate() computes the commulated path length. Without it, 
+  // compute it here per point
   if (!interpolated_) {
     accumulated_path_length_.resize(current_size_);
     accumulated_path_length_[0] = 0.0f;

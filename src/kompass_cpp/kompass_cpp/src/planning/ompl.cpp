@@ -21,9 +21,7 @@ namespace {
  * The threshold OMPL checks a state against is a distance in the whole state
  * space, and SE(2) weights yaw at 0.5: with a threshold of one map cell the
  * heading would have to match within a tenth of a radian, which a sampling
- * planner rarely hits, so every solve would come back approximate. A 2D
- * navigation goal is a place, not a pose: arrival is judged on position, and
- * the heading at the end belongs to whoever drives the path.
+ * planner rarely hits, so every solve would come back approximate. 
  */
 class PositionGoal : public ompl::base::GoalState {
 public:
@@ -408,19 +406,18 @@ bool OMPL2DGeometricPlanner::solve(double planning_timeout,
   gotSolution_ = false;
   exactSolution_ = false;
   solution_cost_ = 0.0f;
-  // Set up before the clock starts: the planning timeout is for planning only
+  // Set up before the clock starts
   if (objective_uses_clearance_ && distance_map_outdated_) {
     buildDistanceMap();
   }
   setup_->setup();
-  // Only now is the planner set up, and safe to clear for the next problem
+  // Only now is the planner set up and safe to clear for the next problem
   solved_once_ = true;
 
   auto termination =
       ompl::base::timedPlannerTerminationCondition(planning_timeout);
   const auto objective = setup_->getOptimizationObjective();
-  // Puts the objective's cost threshold back however solve() returns, so a
-  // throwing solve cannot leave later solves stopping at their first path
+  // Puts the objective's cost threshold back however solve() returns
   struct CostThresholdGuard {
     ompl::base::OptimizationObjectivePtr objective;
     ompl::base::Cost threshold;
@@ -432,7 +429,7 @@ bool OMPL2DGeometricPlanner::solve(double planning_timeout,
   } threshold_guard{objective, objective ? objective->getCostThreshold()
                                          : ompl::base::Cost()};
   if (stop_at_first_solution) {
-    // Optimizing planners otherwise keep improving the path until the timeout.
+    // NOTE: Optimizing planners otherwise keep improving the path until the timeout.
     // They stop once their best path satisfies the objective, and any path
     // satisfies a threshold at the objective's infinite cost. Planners that
     // report solutions while running also stop on the exact solution.
@@ -515,12 +512,12 @@ void OMPL2DGeometricPlanner::simplifySolution() {
     return;
   }
   // NOTE: The full simplification also removes vertices and smooths the path as long
-  // as it stays collision free, regardless of the objective: with a clearance
+  // as it stays collision free, regardless of the objective. With a clearance
   // objective it pulls the path straight back against the obstacles. Only the
   // shortcutting compares costs with the objective, so keep only that.
   ompl::geometric::PathSimplifier simplifier(setup_->getSpaceInformation(),
                                              setup_->getGoal(), objective);
-  // Same random partial shortcutting in every version, renamed in OMPL 1.7
+  // NOTE: Same random partial shortcutting in every version, renamed in OMPL 1.7
   // (which added the deterministic ropeShortcutPath next to it)
 #if OMPL_VERSION_VALUE >= 1007000
   simplifier.partialShortcutPath(setup_->getSolutionPath());
@@ -569,7 +566,7 @@ double OMPL2DGeometricPlanner::clearanceAt(double x, double y) {
     return 0.0;
   }
   // Distance from the robot center to the nearest map point, less the radius
-  // of the circle around the robot footprint: a lower bound on the distance
+  // of the circle around the robot footprint. A lower bound on the distance
   // between the robot body and the map, 0 when touching
   const float center_distance = dm.distances[size_t(row) * dm.width + col];
   return std::max(0.0f, center_distance - collision_checker_->getRadius());

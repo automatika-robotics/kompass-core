@@ -30,8 +30,8 @@ class OMPLGeometricConfig(BaseAttrs):
         default=5.0, validator=base_validators.in_range(min_value=1e-6, max_value=1e6)
     )  # seconds
 
-    # Planning time budget (seconds) of a replan: a new plan towards a goal that
-    # already has a path, see OMPLGeometric.solve(replan=True). Optimizing
+    # NOTE: Planning time budget (seconds) of a replan: a new plan towards a goal
+    # that already has a path, see OMPLGeometric.solve(replan=True). Optimizing
     # planners use their whole budget on every plan, so a shorter budget keeps
     # frequent replans cheap while the first plan towards a goal gets the full
     # planning_timeout. None: use planning_timeout
@@ -53,7 +53,7 @@ class OMPLGeometricConfig(BaseAttrs):
         default=0.01, validator=base_validators.in_range(min_value=1e-9, max_value=1e9)
     )
 
-    # Weight of the clearance cost against the path length, only used with
+    # NOTE: Weight of the clearance cost against the path length, only used with
     # 'PathLengthAndClearanceObjective'. Clearance is measured from the circle
     # around the robot (its circumscribed radius), a lower bound for any other
     # shape: a long box robot reads little or no clearance in a passage it fits
@@ -150,8 +150,7 @@ class OMPLGeometric:
             nested_root_name = root_name + ".ompl"
         else:
             nested_root_name = "ompl"
-        # Load and check the new config on a copy: an invalid file raises and
-        # leaves the planner as it was
+        # Load and check the new config on a copy
         config = deepcopy(self._config)
         config.from_file(config_file, nested_root_name=nested_root_name)
 
@@ -172,8 +171,8 @@ class OMPLGeometric:
         self._set_planner(planner_params, planner_id)
         self._set_optimization_objective()
 
-        # The C++ planner holds a copy of the OMPL setup, so it has to be rebuilt
-        # for the new planner, objective and map resolution to take effect
+        # Rebuild C++ planner for the new objective and map resolution to take
+        # effect
         self._init_cpp_planner()
 
         self.start = False
