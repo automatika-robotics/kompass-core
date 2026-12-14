@@ -7,9 +7,13 @@ set -xe
 # - LLVM/Clang + AdaptiveCpp: installed via apt/llvm.sh (fast)
 # - OMPL/FCL/Boost: built from source via Conan (static, portable)
 # - acpp runtime: bundled into wheel via repair script
+# - CUDA runtime (libcudart) and libdevice: NOT bundled, taken from the CUDA
+#   toolkit installed on the target machine
 #
-# Usage: build_gpu_wheel.sh [python_executable]
+# Usage: [CUDA_MAJOR=12] build_gpu_wheel.sh [python_executable]
 #   python_executable: path to python (default: python3)
+#   CUDA_MAJOR: CUDA major version to build against (default: 12). The wheel
+#     only works with a CUDA toolkit of that major version on the target.
 # =============================================================================
 
 # TODO: Switch back to a versioned upstream AdaptiveCpp release once the changes
@@ -17,6 +21,7 @@ set -xe
 ADAPTIVE_CPP_URL="https://github.com/aleph-ra/AdaptiveCpp"
 ADAPTIVE_CPP_VERSION="v25.10.0-mali"
 LLVM_VERSION=17
+CUDA_MAJOR="${CUDA_MAJOR:-12}"
 ACPP_DEPLOY_DIR="/tmp/acpp_deploy"
 CONAN_BUILD_DIR="/tmp/conan_build"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,6 +29,11 @@ PROJECT_DIR="${PROJECT_DIR:-$(dirname "$SCRIPT_DIR")}"
 PYTHON="${1:-python3}"
 
 export PIP_BREAK_SYSTEM_PACKAGES=1
+
+# Put this python's script dir first on PATH so that the tools pip installs
+# below are the ones used, on every invocation
+PYTHON_BIN_DIR=$($PYTHON -c "import sysconfig; print(sysconfig.get_path('scripts'))")
+export PATH="$PYTHON_BIN_DIR:$PATH"
 
 # Helper: run conan via python module so it works under sudo
 CONAN="$PYTHON -m conans.cli.cli"
@@ -64,17 +74,26 @@ if ! command -v acpp &>/dev/null; then
             "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu${UBUNTU_VER}/${NVIDIA_ARCH}/cuda-keyring_1.1-1_all.deb"
         dpkg -i /tmp/cuda-keyring.deb && rm /tmp/cuda-keyring.deb
         apt-get update -qq
-        # Find the latest available CUDA 12.x packages and install
-        CUDA_VER=$(apt-cache search '^cuda-nvcc-12-' | sort -V | tail -1 | awk '{print $1}' | sed 's/cuda-nvcc//')
+        # Find the latest available CUDA ${CUDA_MAJOR}.x packages and install
+        CUDA_VER=$(apt-cache search "^cuda-nvcc-${CUDA_MAJOR}-" | sort -V | tail -1 | awk '{print $1}' | sed 's/cuda-nvcc//')
+        if [ -z "$CUDA_VER" ]; then
+            echo "ERROR: no CUDA ${CUDA_MAJOR}.x packages for ubuntu${UBUNTU_VER}/${NVIDIA_ARCH}"
+            exit 1
+        fi
         echo "Installing CUDA stubs: cuda-nvcc${CUDA_VER}, cuda-cudart-dev${CUDA_VER}"
         apt-get install -y -qq "cuda-nvcc${CUDA_VER}" "cuda-cudart-dev${CUDA_VER}"
     fi
 
+    # NOTE: CUDA_USE_STATIC_CUDA_RUNTIME=OFF: with CMake < 3.17 (Ubuntu 20.04)
+    # the CUDA runtime (libcudart) is otherwise linked statically into the CUDA
+    # backend. It has to come from the target machine instead. Ignored for
+    # newer CMake.
     CXX="$CLANG_EXE" cmake \
         -DCMAKE_INSTALL_PREFIX=/usr/local \
         -DLLVM_DIR="$LLVM_DIR" \
         -DCLANG_EXECUTABLE_PATH="$CLANG_EXE" \
         -DWITH_CUDA_BACKEND=ON \
+        -DCUDA_USE_STATIC_CUDA_RUNTIME=OFF \
         ..
     make install -j$(nproc)
     cd /tmp && rm -rf AdaptiveCpp
@@ -98,6 +117,13 @@ if [ ! -d "$ACPP_DEPLOY_DIR" ] || [ -z "$(ls -A "$ACPP_DEPLOY_DIR" 2>/dev/null)"
         cp "$ACPP_LIB/hipSYCL/librt-backend-cuda.so" \
            "$ACPP_DEPLOY_DIR/hipSYCL/"
     fi
+    # The CUDA backend must load the target machine's CUDA runtime, of the
+    # CUDA major this wheel is built for. Fail if it does not ask for it
+    if ! readelf -d "$ACPP_DEPLOY_DIR/hipSYCL/librt-backend-cuda.so" \
+            | grep -q "NEEDED.*libcudart\.so\.${CUDA_MAJOR}\b"; then
+        echo "ERROR: librt-backend-cuda.so is missing or not linked to libcudart.so.${CUDA_MAJOR}"
+        exit 1
+    fi
     # PTX JIT translator (compiles LLVM IR → PTX)
     if [ -f "$ACPP_LIB/hipSYCL/llvm-to-backend/libllvm-to-ptx.so" ]; then
         cp "$ACPP_LIB/hipSYCL/llvm-to-backend/libllvm-to-ptx.so" \
@@ -109,8 +135,11 @@ if [ ! -d "$ACPP_DEPLOY_DIR" ] || [ -z "$(ls -A "$ACPP_DEPLOY_DIR" 2>/dev/null)"
            "$ACPP_DEPLOY_DIR/hipSYCL/bitcode/"
     fi
 
-    # Bundle indirect transitive dependencies that acpp may have missed
-    # (skip libcuda, libdrm, libc, linux-vdso — these come from the driver/OS)
+    # Bundle indirect transitive dependencies that acpp may have missed.
+    # Not bundled, taken from the target machine instead:
+    #   - libc and friends, libdrm, linux-vdso (OS)
+    #   - libstdc++, libgcc_s (OS)
+    #   - libcuda (NVIDIA driver) and libcudart (CUDA toolkit)
     echo "Checking for missing transitive dependencies..."
     LD_LIBRARY_PATH="$ACPP_DEPLOY_DIR:$LD_LIBRARY_PATH" \
         ldd $(find "$ACPP_DEPLOY_DIR" -type f -name "*.so*" | grep -v '.bc') 2>/dev/null \
@@ -118,7 +147,7 @@ if [ ! -d "$ACPP_DEPLOY_DIR" ] || [ -z "$(ls -A "$ACPP_DEPLOY_DIR" 2>/dev/null)"
         | grep "=> /" \
         | awk '{print $3}' \
         | sort -u \
-        | grep -v -E "libc\.|libm\.|libdl\.|libpthread\.|librt\.|linux-vdso|libcuda|libdrm|ld-linux" \
+        | grep -v -E "libc\.|libm\.|libdl\.|libpthread\.|librt\.|linux-vdso|libstdc\+\+\.|libgcc_s\.|libcuda\.|libcudart\.|libdrm|ld-linux" \
         | while read dep; do
             if [ -f "$dep" ]; then
                 echo "  Bundling transitive dep: $dep"
@@ -132,10 +161,6 @@ fi
 # -----------------------------------------------------------------------------
 if [ ! -d "$CONAN_BUILD_DIR" ]; then
     $PYTHON -m pip install conan "cmake<3.30"
-
-    # Add Python bin dir to PATH so conan command is found
-    PYTHON_BIN_DIR=$($PYTHON -c "import sysconfig; print(sysconfig.get_path('scripts'))")
-    export PATH="$PYTHON_BIN_DIR:$PATH"
 
     # Configure Conan profile with system compiler (not acpp)
     CXX=g++ conan profile detect --force
@@ -179,38 +204,58 @@ EOF
     rm -rf /tmp/conan_recipes
 fi
 
-# Install OMPL shared lib to system path (needed at build time)
-OMPL_LIB_DIR="$(find ~/.conan2 -name 'libompl.so' -printf '%h\n' -quit)"
-if [ -n "$OMPL_LIB_DIR" ]; then
-    cp "$OMPL_LIB_DIR"/libompl.so* /usr/local/lib/
-    ldconfig
+# Locate the OMPL shared lib built by Conan. Take a folder that has the
+# versioned name, trying the package folder (<package>/p/lib) first.
+OMPL_LIB_DIR=""
+OMPL_SONAME=""
+for lib in $(find ~/.conan2 -path '*/p/lib/libompl.so') $(find ~/.conan2 -name 'libompl.so'); do
+    soname=$(readelf -d "$lib" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
+    if [ -n "$soname" ] && [ -e "$(dirname "$lib")/$soname" ]; then
+        OMPL_LIB_DIR="$(dirname "$lib")"
+        OMPL_SONAME="$soname"
+        break
+    fi
+done
+if [ -z "$OMPL_LIB_DIR" ]; then
+    echo "ERROR: no folder with libompl.so and its SONAME file found in ~/.conan2"
+    exit 1
 fi
+
+# Install OMPL shared lib to system path (needed at build time)
+cp "$OMPL_LIB_DIR"/libompl.so* /usr/local/lib/
+ldconfig
 
 # -----------------------------------------------------------------------------
 # 5. Build wheel
 # -----------------------------------------------------------------------------
 cd "$PROJECT_DIR"
-rm -rf dist/
+RAW_WHEEL_DIR="dist/raw"
+rm -rf "$RAW_WHEEL_DIR"
 
 # Version pins must match pyproject.toml [build-system] requires
-$PYTHON -m pip install patchelf "scikit-build-core>=0.8" "nanobind>=1.8,<2.9.2" "packaging>=22.0"
+$PYTHON -m pip install patchelf "cmake<3.30" "scikit-build-core>=0.8" "nanobind>=1.8,<2.9.2" "packaging>=22.0"
+
+# Label the wheel version with the CUDA major it is built against
+# pyproject.toml is restored when the script exits.
+PYPROJECT_BACKUP="$(mktemp)"
+cp pyproject.toml "$PYPROJECT_BACKUP"
+trap 'cp "$PYPROJECT_BACKUP" "$PROJECT_DIR/pyproject.toml"; rm -f "$PYPROJECT_BACKUP"' EXIT
+sed -i -E "s/^(version = \"[0-9][0-9.]*)\"/\1+cu${CUDA_MAJOR}\"/" pyproject.toml
 
 # Use acpp as compiler; point CMake at Conan-generated find modules for OMPL/FCL
 # Use CMAKE_PREFIX_PATH instead of CMAKE_TOOLCHAIN_FILE to avoid Conan
 # overriding the build generator (Ninja vs Make conflict with scikit-build)
 export CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)"
 CXX=acpp SKBUILD_CMAKE_ARGS="-DCMAKE_PREFIX_PATH=$CONAN_BUILD_DIR" \
-    $PYTHON -m pip wheel --no-build-isolation -w dist/ .
+    $PYTHON -m pip wheel --no-build-isolation -w "$RAW_WHEEL_DIR" .
 
 # -----------------------------------------------------------------------------
 # 6. Repair wheel (inject acpp libs + fix RPATHs)
 # Also bundle OMPL shared lib since it was built via Conan
 # -----------------------------------------------------------------------------
-if [ -n "$OMPL_LIB_DIR" ]; then
-    cp -L "$OMPL_LIB_DIR"/libompl.so* "$ACPP_DEPLOY_DIR/"
-fi
+cp -L "$OMPL_LIB_DIR/$OMPL_SONAME" "$ACPP_DEPLOY_DIR/"
 
-WHEEL=$(ls dist/kompass_core-*.whl | head -1)
+WHEEL=$(ls "$RAW_WHEEL_DIR"/kompass_core-*.whl | head -1)
 bash build_dependencies/repair_gpu_wheel.sh "$WHEEL" dist/repaired/
 echo "=== GPU wheel built: ==="
 ls -lh dist/repaired/

@@ -80,6 +80,17 @@ if [ -d "$LIBS_DIR/hipSYCL/llvm-to-backend" ]; then
     done
 fi
 
+# Fix RPATHs on the bundled LLVM tools (opt, llc, ld.lld)
+# acpp runs these as separate processes to compile kernels at runtime, so they
+# do not inherit the RPATH of the extension modules. Point them at the libs dir,
+# four levels up from hipSYCL/ext/llvm/bin/
+if [ -d "$LIBS_DIR/hipSYCL/ext/llvm/bin" ]; then
+    find "$LIBS_DIR/hipSYCL/ext/llvm/bin" -type f | while read tool; do
+        echo "  Patching (llvm tool): $(basename "$tool")"
+        patchelf --set-rpath '$ORIGIN/../../../..' "$tool"
+    done
+fi
+
 # -----------------------------------------------------------------------------
 # Repack the wheel
 # -----------------------------------------------------------------------------
